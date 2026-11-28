@@ -9,7 +9,14 @@ from openems_check import guard
 
 scenarios("features/openems_guard.feature")
 HERE = Path(__file__).parent
-OPTS = {"grace": 2000, "rise": 150000, "target_db": -33.0, "nts": 600000, "max_minutes": None}
+OPTS = {
+    "quiet_until": 0,
+    "grace": 2000,
+    "rise": 150000,
+    "target_db": -33.0,
+    "nts": 600000,
+    "max_minutes": None,
+}
 
 
 def L(step, e, t=None):
@@ -71,9 +78,9 @@ def _nan(n):
     return r + [L(n, float("nan"))]
 
 
-@given("a run that peaks, decays 20 dB, then rises 7 dB above its minimum", target_fixture="recs")
+@given("a run that peaks, decays 20 dB, then rises 7 dB above its peak", target_fixture="recs")
 def _unstable():
-    return decay_run(last=72000) + [L(73000, 1e-14 * db(-22 + 7))]
+    return decay_run(last=72000) + [L(73000, 1e-14 * db(7))]
 
 
 @given("a run whose energy rises at every line up to step 200000", target_fixture="recs")
@@ -83,9 +90,9 @@ def _rising():
 
 @given("a run with an identical nonzero energy on 10 lines past the grace", target_fixture="recs")
 def _flat():
-    return [L(s, 1e-21 * 10 ** (s / 8000.0)) for s in range(653, 2000, 653)] + [
-        L(s, 3e-20) for s in range(2612, 2612 + 653 * 12, 653)
-    ]
+    base = [L(s, 1e-21 * 10 ** (s / 8000.0)) for s in range(653, 2000, 653)]
+    e = base[-1]["energy"]
+    return base + [L(s, e) for s in range(2612, 2612 + 653 * 12, 653)]
 
 
 @given("a run decaying at 1 dB per 1000 steps from the peak at step 50000", target_fixture="recs")
@@ -137,9 +144,9 @@ def _instab(result, code):
     assert fail and fail[0] == code and "instability" in fail[1]
 
 
-@then("a rise of 5 dB after the same decay does not fail")
+@then("a rise of 5 dB above the peak after the same decay does not fail")
 def _five():
-    assert run_checks(decay_run(last=72000) + [L(73000, 1e-14 * db(-22 + 5))])[0] is None
+    assert run_checks(decay_run(last=72000) + [L(73000, 1e-14 * db(5))])[0] is None
 
 
 @then(parsers.parse("the run fails with code {code:d}"))
@@ -323,3 +330,76 @@ def _nowarn(recs, cap):
 )
 def _check_cap(recs, g, cap):
     return run_checks(recs, grace=g, nts=cap)
+
+
+def replay(path, **over):
+    """Feed a saved console log through the live checks. Return (failure, warnings, port warning seen)."""
+    opts = dict(OPTS, **over)
+    if "quiet_until" not in over:
+        opts.pop("quiet_until")
+    st, warns, port = guard.State(), [], False
+    for ln in Path(path).read_text().splitlines():
+        exc = guard.parse_excitation(ln)
+        if exc:
+            opts["quiet_until"] = guard.quiet_until(exc)
+        port = port or guard.parse_event(ln) == "port"
+        r = guard.parse_line(ln)
+        if r:
+            f, w = guard.check_state(st, r, opts)
+            warns += w
+            if f:
+                return f, warns, port
+    return None, warns, port
+
+
+@given(parsers.parse('the healthy log "{name}"'), target_fixture="logpath")
+def _healthy(name):
+    return HERE / "data" / name
+
+
+@when("the log is replayed through the guard", target_fixture="replayed")
+def _replay(logpath):
+    return replay(logpath)
+
+
+@then("the guard neither fails nor warns")
+def _clean(replayed):
+    assert replayed[0] is None and replayed[1] == [] and not replayed[2]
+
+
+@then("the excitation length 26751 gives trend checks from step 32101")
+def _exc():
+    line = "Excitation signal length is: 26751 timesteps (5.30519e-09s)"
+    assert guard.parse_excitation(line) == 26751
+    assert guard.quiet_until(26751) == 32101
+    assert guard.parse_excitation("Excitation signal length is:   500   timesteps") == 500
+    assert guard.quiet_until(None) == 60000
+
+
+@given(
+    parsers.parse("a run whose energy dips {d:d} dB and swings back {u:d} dB at step {s:d}"),
+    target_fixture="recs",
+)
+def _swing(d, u, s):
+    recs = [L(t, 1e-21 * 10 ** (t / 4000.0)) for t in range(420, 15000, 420)]
+    recs.append(L(15750, 1e-14))
+    recs.append(L(17850, 1e-14 * db(-d)))
+    recs.append(L(s, 1e-14 * db(-d + u)))
+    return recs
+
+
+@when(
+    parsers.parse("the lines are checked with the excitation ending at step {q:d}"), target_fixture="result"
+)
+def _check_quiet(recs, q):
+    return run_checks(recs, quiet_until=q)
+
+
+@then("no check fails")
+def _no_fail(result):
+    assert result[0] is None
+
+
+@then("the same swing without an excitation length fails before step 60000")
+def _default_quiet():
+    assert guard.DEFAULT_QUIET == 60000

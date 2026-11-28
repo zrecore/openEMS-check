@@ -13,7 +13,10 @@ COMMAND is the normal case command, e.g. `python -I openems_case.py SNAP OUT --c
 
 Checks (the first failure kills the process tree and exits with its code and a one-line reason):
   3  model cannot work: "Unused primitive ... port_*" warning (at once); NaN/inf; energy 0 past --grace-steps;
-     energy more than +6 dB above its running minimum after it has peaked and fallen 10 dB (instability).
+     energy more than +6 dB above the highest value seen so far (instability: a blow-up passes its peak;
+     a healthy run's sampled energy swings 15 dB or more between lines, so a minimum-based rule fails).
+     The trend checks (instability, flat, rising, projection) stay off until 1.2 x the printed "Excitation
+     signal length is: N timesteps" (60000 steps if not printed): the source is on, the energy swings.
   4  stalled: no Timestep line for --stall-minutes.
   5  energy flat (10 identical lines past the grace) or still rising --rise-steps after the start (no peak).
 Warning only (once): the projected -33 dB step (or the `--end` value in COMMAND) lies beyond 1.5 x the
@@ -41,9 +44,11 @@ import time
 LINE = re.compile(
     r"\[@\s*(?:(\d+)h)?(?:(\d+)m)?(\d+)s\]\s*Timestep:\s*(\d+).*?Energy:\s*~?\s*([-+0-9.eEnaifNAIF]+)"
 )
+EXCITATION = re.compile(r"Excitation signal length is:\s*(\d+)\s*timesteps", re.I)
+QUIET_MARGIN, DEFAULT_QUIET = 1.2, 60000  # no trend checks while the source is on (+20 %); default if unknown
 PORT_WARN = re.compile(r"Unused primitive.*property:\s*port_", re.I)
 BADNUM = re.compile(r"\b[-+]?(nan|inf)\b", re.I)
-RISE_DB, DECAY_DB, FLAT_LINES, WINDOW = 6.0, 10.0, 10, 2000
+RISE_DB, FLAT_LINES, WINDOW = 6.0, 10, 2000
 CAP_MARGIN, AGREE = 1.5, 3  # warn only when the projection is 1.5x past the cap three lines in a row
 DEFAULT_NTS, DEFAULT_END = 600000, 5e-4
 
@@ -59,6 +64,17 @@ def parse_line(line):
     except ValueError:
         energy = float("nan")
     return {"step": int(step), "energy": energy, "seconds": int(h or 0) * 3600 + int(mi or 0) * 60 + int(s)}
+
+
+def parse_excitation(line):
+    """Excitation length from the console line "Excitation signal length is: N timesteps", or None."""
+    m = EXCITATION.search(line)
+    return int(m.group(1)) if m else None
+
+
+def quiet_until(excitation_steps):
+    """Step before which the energy trend checks stay off (the source is on and the energy swings freely)."""
+    return int(excitation_steps * QUIET_MARGIN) if excitation_steps else DEFAULT_QUIET
 
 
 def parse_event(line):
@@ -118,7 +134,6 @@ class State:
         self.hist = []  # (step, energy, seconds)
         self.peak = 0.0
         self.peak_step = None
-        self.min_after = None  # running minimum once energy fell DECAY_DB below the peak
         self.same = 0
         self.warned = False
         self.over = 0  # successive projections beyond the limit
@@ -169,17 +184,18 @@ def check_state(st, rec, opts):
     if math.isnan(e) or math.isinf(e):
         return (3, "nan or inf energy at step %d" % step), warns
     st.hist.append((step, e, sec))
+    prev_peak = st.peak
     if e > st.peak:
         st.peak, st.peak_step = e, step
-    if st.peak > 0 and e < st.peak * 10 ** (-DECAY_DB / 10):
-        st.min_after = e if st.min_after is None else min(st.min_after, e)
     if step > opts["grace"] and e <= 0:
         return (3, "energy is 0 at step %d (port never excited?)" % step), warns
-    if st.min_after and e > 0 and 10 * math.log10(e / st.min_after) > RISE_DB:
+    if step <= opts.get("quiet_until", DEFAULT_QUIET):
+        return None, warns  # the source is still on: no instability, flat, rise or projection checks
+    if prev_peak > 0 and e > prev_peak * 10 ** (RISE_DB / 10):
         return (
             3,
-            "instability: energy %.1f dB above its minimum at step %d"
-            % (10 * math.log10(e / st.min_after), step),
+            "instability: energy %.1f dB above the highest value seen so far at step %d"
+            % (10 * math.log10(e / prev_peak), step),
         ), warns
     st.same = st.same + 1 if len(st.hist) > 1 and e == st.hist[-2][1] else 0
     if step > opts["grace"] and st.same >= FLAT_LINES:
@@ -252,6 +268,13 @@ def run_watched(cmd, opts, out=None):
 
     threading.Thread(target=reader, daemon=True).start()
     st, last_progress, seen = State(), time.monotonic(), 0
+    opts = dict(opts)
+    print(
+        "guard: no excitation length yet, trend checks (instability, flat, projection) start at step %d"
+        " unless it is printed" % opts.get("quiet_until", DEFAULT_QUIET),
+        file=out,
+        flush=True,
+    )
     stall = opts["stall_minutes"] * 60
     while True:
         try:
@@ -270,6 +293,14 @@ def run_watched(cmd, opts, out=None):
             fail = (3, "port primitive unused (port never excited): " + ln.strip())
         elif LINE.search(ln) is None and BADNUM.search(ln) and "Timestep" in ln:
             fail = (3, "nan or inf in console line: " + ln.strip())
+        exc = parse_excitation(ln)
+        if exc:
+            opts["quiet_until"] = quiet_until(exc)
+            print(
+                "guard: excitation %d steps, trend checks start at step %d" % (exc, opts["quiet_until"]),
+                file=out,
+                flush=True,
+            )
         rec = parse_line(ln)
         if rec:
             seen += 1

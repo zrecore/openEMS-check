@@ -19,11 +19,11 @@ Feature: A long openEMS run that can never finish is stopped early
     When the lines are checked with a grace of 2000 steps
     Then the run fails with code 3 at step 5000
 
-  Scenario: A rise of more than 6 dB after the decay fails
-    Given a run that peaks, decays 20 dB, then rises 7 dB above its minimum
+  Scenario: A rise of more than 6 dB above the highest energy seen fails
+    Given a run that peaks, decays 20 dB, then rises 7 dB above its peak
     When the lines are checked with a grace of 2000 steps
     Then the run fails with code 3 mentioning instability
-    And a rise of 5 dB after the same decay does not fail
+    And a rise of 5 dB above the peak after the same decay does not fail
 
   Scenario: Energy that never peaks fails after the rise limit
     Given a run whose energy rises at every line up to step 200000
@@ -103,3 +103,27 @@ Feature: A long openEMS run that can never finish is stopped early
     Given a noisy run decaying 0.01 dB per 1000 steps from step 50000 to step 250000
     When the lines are checked with a grace of 2000 steps and a cap of 600000
     Then exactly one warning mentions the step cap and no check fails
+
+  Scenario: The excitation length sets when the trend checks start
+    Then the excitation length 26751 gives trend checks from step 32101
+
+  Scenario: Energy swings during the excitation are not an instability
+    Given a run whose energy dips 11 dB and swings back 11 dB at step 18270
+    When the lines are checked with the excitation ending at step 32101
+    Then no check fails
+
+  Scenario Outline: No false alarm on any healthy log we have
+    Given the healthy log "<log>"
+    When the log is replayed through the guard
+    Then the guard neither fails nor warns
+
+    Examples:
+      | log             |
+      | z08_windows.log |
+      | healthy.log     |
+      | c05_excerpt.log |
+
+  Scenario: A 20 dB dip and a swing back to the peak after the excitation is not an instability
+    Given a run whose energy dips 20 dB and swings back 20 dB at step 40000
+    When the lines are checked with the excitation ending at step 30000
+    Then no check fails

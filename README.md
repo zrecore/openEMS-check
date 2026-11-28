@@ -42,6 +42,16 @@ The projection is a linear fit of dB against step over the last max(20000 steps,
 after the peak only (the ring-down oscillates; a 2000-step window gave 3.4M steps on a run that ends near 310000).
 The warning prints the fit and its window.
 
+## Where the thresholds come from
+
+They are not universal. They were first fitted to one log (a 21 M cell run, c05, whose excitation had ended
+long before the checks started) and corrected after a live false kill on 2026-11-27: a 1 M cell run (`tests/data/z08_windows.log`) swings its sampled
+energy by 15 to 20 dB between lines while the source is on (26751 steps, printed by openEMS), and still finished
+normally. So the trend checks wait for 1.2 x the printed excitation length (60000 steps if absent), and
+instability means energy above the highest value seen, not a rise above a minimum. Every healthy log we have is
+replayed in the tests and must not alarm; add a new healthy log to `tests/data` and the test table whenever a
+run shows a false alarm.
+
 ## Tests
 
     python -m pytest          # pytest, pytest-bdd; ruff format . && ruff check .
