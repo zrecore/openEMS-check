@@ -16,8 +16,10 @@ Checks (the first failure kills the process tree and exits with its code and a o
      energy more than +6 dB above its running minimum after it has peaked and fallen 10 dB (instability).
   4  stalled: no Timestep line for --stall-minutes.
   5  energy flat (10 identical lines past the grace) or still rising --rise-steps after the start (no peak).
-Warning only (once): the projected -33 dB step (or the `--end` value in COMMAND) lies beyond the `--nts` cap
-(default 600000), or the projected run time exceeds --max-minutes.
+Warning only (once): the projected -33 dB step (or the `--end` value in COMMAND) lies beyond 1.5 x the
+`--nts` cap (default 600000), or the projected run time exceeds --max-minutes, on 3 successive lines. The
+projection is a linear fit of dB against step over the last max(20000 steps, 25 % of the steps so far), after
+the peak only; the warning prints the fit and its window.
 Exit 0 only when COMMAND exits 0 (and the guard stopped nothing). Under the farm lock:
   emfdtd-farm lock cpu:MACHINE --max-minutes N -- python openems_guard.py -- python -I openems_case.py ...
 Real data (docs/lessons.md 14): a healthy run has energy 0.00e+00 at step 653, about 1e-21 at 3265, peaks
@@ -42,6 +44,7 @@ LINE = re.compile(
 PORT_WARN = re.compile(r"Unused primitive.*property:\s*port_", re.I)
 BADNUM = re.compile(r"\b[-+]?(nan|inf)\b", re.I)
 RISE_DB, DECAY_DB, FLAT_LINES, WINDOW = 6.0, 10.0, 10, 2000
+CAP_MARGIN, AGREE = 1.5, 3  # warn only when the projection is 1.5x past the cap three lines in a row
 DEFAULT_NTS, DEFAULT_END = 600000, 5e-4
 
 
@@ -118,17 +121,25 @@ class State:
         self.min_after = None  # running minimum once energy fell DECAY_DB below the peak
         self.same = 0
         self.warned = False
+        self.over = 0  # successive projections beyond the limit
 
 
-def project_end(hist, target_db, window=WINDOW):
-    """Step where the dB trend (vs the peak) of the last `window` steps reaches target_db, or None."""
+def project_fit(hist, target_db, window=None):
+    """Fit dB (vs the peak) against step over a long window after the peak.
+
+    The window is the last max(20000 steps, 25 % of the steps so far), never reaching before the peak: the
+    ring-down oscillates, so a short window gives nonsense. Returns (end_step, slope_db_per_1000, first, last)
+    or None when there is no decay to fit."""
     pts = [(s, e) for s, e, _ in hist if e > 0]
-    if len(pts) < 3:
+    if len(pts) < 10:
         return None
-    peak = max(e for _, e in pts)
+    peak_e = max(e for _, e in pts)
+    peak_s = max(s for s, e in pts if e == peak_e)
     last = pts[-1][0]
-    w = [(s, 10 * math.log10(e / peak)) for s, e in pts if s >= last - window]
-    if len(w) < 3:
+    window = window or max(20000, last // 4)
+    first = max(last - window, peak_s)
+    w = [(s, 10 * math.log10(e / peak_e)) for s, e in pts if s >= first]
+    if len(w) < 10:
         return None
     n = len(w)
     sx, sy = sum(p[0] for p in w), sum(p[1] for p in w)
@@ -140,7 +151,13 @@ def project_end(hist, target_db, window=WINDOW):
     if slope >= 0:
         return None
     icpt = (sy - slope * sx) / n
-    return (target_db - icpt) / slope
+    return (target_db - icpt) / slope, slope * 1000, w[0][0], last
+
+
+def project_end(hist, target_db, window=None):
+    """Projected step where the energy reaches target_db dB below its peak, or None (see project_fit)."""
+    fit = project_fit(hist, target_db, window)
+    return fit[0] if fit else None
 
 
 def check_state(st, rec, opts):
@@ -170,17 +187,19 @@ def check_state(st, rec, opts):
     if st.peak_step is not None and step - st.peak_step < WINDOW and step > opts["rise"]:
         return (5, "energy still rising at step %d, no peak yet" % step), warns
     if not st.warned and st.peak_step is not None and step >= st.peak_step + WINDOW and e < st.peak:
-        tgt = project_end(st.hist, opts["target_db"])
-        if tgt is not None and len(st.hist) > 1:
-            msg = None
-            if tgt > opts["nts"]:
-                msg = "projected %.1f dB end at step %d is beyond the step cap %d" % (
+        fit = project_fit(st.hist, opts["target_db"])
+        msg = None
+        if fit is not None:
+            tgt, slope, w0, w1 = fit
+            if tgt > opts["nts"] * CAP_MARGIN:
+                msg = "projected %.1f dB end at step %d is beyond %.1f x the step cap %d" % (
                     opts["target_db"],
                     tgt,
+                    CAP_MARGIN,
                     opts["nts"],
                 )
-            elif opts.get("max_minutes"):
-                (s0, _, t0), (s1, _, t1) = st.hist[-min(len(st.hist), 6)], st.hist[-1]
+            elif opts.get("max_minutes") and len(st.hist) > 5:
+                (s0, _, t0), (s1, _, t1) = st.hist[-6], st.hist[-1]
                 if t1 > t0 and s1 > s0:
                     total = (t1 + (tgt - s1) * (t1 - t0) / (s1 - s0)) / 60
                     if total > opts["max_minutes"]:
@@ -189,8 +208,11 @@ def check_state(st, rec, opts):
                             opts["max_minutes"],
                         )
             if msg:
-                st.warned = True
-                warns.append("WARNING: " + msg)
+                msg += " (fit %.3f dB per 1000 steps over steps %d to %d)" % (slope, w0, w1)
+        st.over = st.over + 1 if msg else 0
+        if st.over >= AGREE:
+            st.warned = True
+            warns.append("WARNING: " + msg)
     return None, warns
 
 

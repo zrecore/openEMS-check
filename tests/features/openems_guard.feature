@@ -87,3 +87,19 @@ Feature: A long openEMS run that can never finish is stopped early
     Given a fake command "stall"
     When the guard runs it with a stall limit of 0.03 minutes
     Then the exit code is 4 and the stalled message appears
+
+  Scenario: The long-window projection of a real ring-down is close to the real end
+    Given the log file "c05_excerpt.log" read as a run
+    When the end is projected to -33 dB
+    Then the projected step is within 20 percent of 310000
+
+  Scenario: A noisy synthetic decay projects within 20 percent and does not warn
+    Given a noisy run decaying 0.1 dB per 1000 steps from step 50000 to step 250000
+    When the end is projected to -33 dB
+    Then the projected step is within 20 percent of 380000
+    And no warning is raised with a cap of 600000
+
+  Scenario: A very slow decay warns after three agreeing projections
+    Given a noisy run decaying 0.01 dB per 1000 steps from step 50000 to step 250000
+    When the lines are checked with a grace of 2000 steps and a cap of 600000
+    Then exactly one warning mentions the step cap and no check fails

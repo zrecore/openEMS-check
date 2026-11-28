@@ -279,3 +279,47 @@ def _bad(outcome, code, word):
 @then(parsers.parse("the exit code is {code:d} and the stalled message appears"))
 def _stalled(outcome, code):
     assert outcome[0] == code and "stalled" in outcome[1]
+
+
+def noisy_run(slope_per_1000, last):
+    import random
+
+    rng = random.Random(7)
+    recs = [L(s, 1e-21 * 10 ** (s / 50000 * 7)) for s in range(653, 50000, 653)]
+    recs.append(L(50000, 1e-14))
+    for s in range(50650, last + 1, 650):
+        d = -slope_per_1000 * (s - 50000) / 1000.0 + rng.uniform(-0.8, 0.8)
+        recs.append(L(s, 1e-14 * db(d)))
+    return recs
+
+
+@given(parsers.parse('the log file "{name}" read as a run'), target_fixture="recs")
+def _log_run(name):
+    out = []
+    for ln in (HERE / "data" / name).read_text().splitlines():
+        r = guard.parse_line(ln)
+        if r:
+            out.append(r)
+    return out
+
+
+@given(
+    parsers.parse("a noisy run decaying {sl:g} dB per 1000 steps from step 50000 to step {last:d}"),
+    target_fixture="recs",
+)
+def _noisy(sl, last):
+    return noisy_run(sl, last)
+
+
+@then(parsers.parse("no warning is raised with a cap of {cap:d}"))
+def _nowarn(recs, cap):
+    fail, warns = run_checks(recs, nts=cap)
+    assert fail is None and warns == []
+
+
+@when(
+    parsers.parse("the lines are checked with a grace of {g:d} steps and a cap of {cap:d}"),
+    target_fixture="result",
+)
+def _check_cap(recs, g, cap):
+    return run_checks(recs, grace=g, nts=cap)

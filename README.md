@@ -37,9 +37,10 @@ Exit codes: 0 command finished; 3 model cannot work (unused `port_*` primitive w
 2000 steps, or energy more than 6 dB above its minimum after it fell 10 dB from the peak); 4 no Timestep line
 for 10 minutes; 5 energy flat (10 identical lines past the grace) or no peak 150000 steps in. A failed check
 kills the whole process tree. A warning (never a kill) is printed once when the projected -33 dB step (or the
-`--end` value in COMMAND) lies beyond `--nts` (default 600000) or the projected time exceeds `--max-minutes`.
-The projection is a straight line through the dB trend of the last 2000 steps, so it is rough while the
-energy rings.
+`--end` value in COMMAND) lies beyond 1.5 x `--nts` (default 600000) or the projected time exceeds `--max-minutes`, on 3 successive lines.
+The projection is a linear fit of dB against step over the last max(20000 steps, 25 % of the steps so far),
+after the peak only (the ring-down oscillates; a 2000-step window gave 3.4M steps on a run that ends near 310000).
+The warning prints the fit and its window.
 
 ## Tests
 
