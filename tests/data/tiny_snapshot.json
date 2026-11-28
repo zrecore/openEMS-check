@@ -1,0 +1,96 @@
+{
+ "outline": [
+  [
+   0,
+   0
+  ],
+  [
+   0.02,
+   0
+  ],
+  [
+   0.02,
+   0.02
+  ],
+  [
+   0,
+   0.02
+  ]
+ ],
+ "stackup": [
+  {
+   "name": "F.Cu",
+   "kind": "copper",
+   "thickness": 3.5e-05
+  },
+  {
+   "name": "core",
+   "kind": "dielectric",
+   "thickness": 0.0016,
+   "epsilon_r": 4.5,
+   "loss_tangent": 0.02
+  },
+  {
+   "name": "B.Cu",
+   "kind": "copper",
+   "thickness": 3.5e-05
+  }
+ ],
+ "copper": [
+  {
+   "layer": "B.Cu",
+   "polygon": [
+    [
+     0,
+     0
+    ],
+    [
+     0.02,
+     0
+    ],
+    [
+     0.02,
+     0.02
+    ],
+    [
+     0,
+     0.02
+    ]
+   ]
+  },
+  {
+   "layer": "F.Cu",
+   "polygon": [
+    [
+     0.008,
+     0.008
+    ],
+    [
+     0.012,
+     0.008
+    ],
+    [
+     0.012,
+     0.012
+    ],
+    [
+     0.008,
+     0.012
+    ]
+   ]
+  }
+ ],
+ "vias": [],
+ "ports": [
+  {
+   "a": [
+    0.01,
+    0.01
+   ],
+   "width": 0.001,
+   "layer": "F.Cu",
+   "layer_b": "B.Cu",
+   "impedance": 50
+  }
+ ]
+}
