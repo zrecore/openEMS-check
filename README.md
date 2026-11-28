@@ -48,3 +48,8 @@ The warning prints the fit and its window.
 
 `tests/data` holds small logs written from the console format. The setup-only mesh scenario skips unless a Python
 with CSXCAD and openEMS is found (`OPENEMS_PYTHON`, or the current interpreter).
+
+## License
+
+MIT, see `LICENSE`. openEMS itself is GPL: this repository only runs it as a separate program and reads its console
+output; it contains no openEMS code.

@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push replaces a run still going for the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10 # a normal run takes about a minute
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, python: "3.9"} # the oldest Python the guard supports
+          - {os: ubuntu-22.04, python: "3.13"}
+          - {os: windows-latest, python: "3.13"} # the guard runs on Windows PCs; the process-tree kill uses taskkill
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest pytest-bdd ruff
+      - name: Lint
+        if: matrix.os == 'ubuntu-22.04' && matrix.python == '3.13'
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Tests (the scenarios that need an openEMS install are skipped without one)
+        run: python -m pytest -q

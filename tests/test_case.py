@@ -11,9 +11,8 @@ from openems_check import case
 scenarios("features/openems_case.feature")
 HERE = Path(__file__).parent
 CANDIDATES = [
-    os.environ.get("OPENEMS_PYTHON", ""),
+    os.environ.get("OPENEMS_PYTHON", ""),  # the Python of an openEMS install, when this one has no openEMS
     sys.executable,
-    "/Volumes/CrucialX9/Projects/kicad-em-fdtd/out/openems/venv/bin/python",
 ]
 
 

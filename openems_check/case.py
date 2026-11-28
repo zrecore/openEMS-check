@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-check a snapshot's one-port S11 with openEMS (a second FDTD solver), for validation only.
 
-  out/openems/venv/bin/python -I openems_case.py   (or python -m openems_check.case; /Volumes/CrucialX9/Projects/openEMS-check) SNAPSHOT.json OUTDIR
+  python -I openems_case.py SNAPSHOT.json OUTDIR   (or python -m openems_check.case; run it with the Python of your openEMS install)
       [--cell 0.2] [--box X0 Y0 X1 Y1] [--fine X0 Y0 X1 Y1 CELL] [--coarse 2.0] [--margin 20]
       [--threads 6] [--setup-only] [--eps 4.5] [--tand 0.02]
 

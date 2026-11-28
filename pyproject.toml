@@ -3,6 +3,7 @@ name = "openems-check"
 version = "0.1.0"
 description = "Early-warning guard for long openEMS runs"
 requires-python = ">=3.9"
+license = { text = "MIT" }
 
 [tool.ruff]
 line-length = 110
